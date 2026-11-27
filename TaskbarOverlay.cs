@@ -14,9 +14,9 @@ namespace UsageBar
 {
     internal sealed class TaskbarOverlay : Form
     {
-        private const int CardWidth = 172;
+        internal const int CardWidth = 156;
         private const int MinimumCardWidth = 114;
-        private const int CardHeight = 39;
+        internal const int CardHeight = 39;
         private const int AnchorRefreshMs = 600;
         private const int AnchorExpiryMs = 1800;
         private const string NoValue = "\u2014";
@@ -30,9 +30,9 @@ namespace UsageBar
         private Rectangle paintedBounds;
         private bool needsPaint = true;
         private bool overlayEnabled = true;
-        private string codex5h = NoValue;
+        private string codexAgents = NoValue;
         private string codex7d = NoValue;
-        private string claude5h = NoValue;
+        private string claudeAgents = NoValue;
         private string claude7d = NoValue;
 
         public TaskbarOverlay()
@@ -71,21 +71,21 @@ namespace UsageBar
             }
         }
 
-        public void SetRows(string codex5h, string codex7d, string claude5h, string claude7d)
+        public void SetRows(string codexAgents, string codex7d, string claudeAgents, string claude7d)
         {
-            codex5h = codex5h ?? NoValue;
+            codexAgents = codexAgents ?? NoValue;
             codex7d = codex7d ?? NoValue;
-            claude5h = claude5h ?? NoValue;
+            claudeAgents = claudeAgents ?? NoValue;
             claude7d = claude7d ?? NoValue;
-            if (this.codex5h == codex5h && this.codex7d == codex7d &&
-                this.claude5h == claude5h && this.claude7d == claude7d)
+            if (this.codexAgents == codexAgents && this.codex7d == codex7d &&
+                this.claudeAgents == claudeAgents && this.claude7d == claude7d)
             {
                 return;
             }
 
-            this.codex5h = codex5h;
+            this.codexAgents = codexAgents;
             this.codex7d = codex7d;
-            this.claude5h = claude5h;
+            this.claudeAgents = claudeAgents;
             this.claude7d = claude7d;
             needsPaint = true;
         }
@@ -385,7 +385,7 @@ namespace UsageBar
                     graphics.Clear(Color.Transparent);
                     float width = bounds.Width == Scale(CardWidth, dpi) ? CardWidth : bounds.Width * 96f / dpi;
                     graphics.ScaleTransform(bounds.Width / width, (float)bounds.Height / CardHeight);
-                    DrawCard(graphics, width);
+                    DrawCard(graphics, width, codexAgents, codex7d, claudeAgents, claude7d);
                 }
 
                 var destination = new Native.Point { X = bounds.Left, Y = bounds.Top };
@@ -413,7 +413,8 @@ namespace UsageBar
             }
         }
 
-        private void DrawCard(Graphics graphics, float width)
+        // The first column is the number of agents working now. The second is the weekly allowance remaining.
+        internal static void DrawCard(Graphics graphics, float width, string codexAgents, string codex7d, string claudeAgents, string claude7d)
         {
             graphics.SmoothingMode = SmoothingMode.AntiAlias;
             graphics.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
@@ -455,10 +456,10 @@ namespace UsageBar
                         graphics.DrawString("Claude", labelFont, claudeColor, new RectangleF(labelX, 24.5f, firstColumn - labelX, rowHeight), compactText);
 
                         compactText.Alignment = StringAlignment.Far;
-                        graphics.DrawString("5h", windowFont, muted, new RectangleF(firstColumn, 1, columnWidth, 11), compactText);
+                        graphics.DrawString("agents", windowFont, muted, new RectangleF(firstColumn, 1, columnWidth, 11), compactText);
                         graphics.DrawString("7d", windowFont, muted, new RectangleF(secondColumn, 1, columnWidth, 11), compactText);
-                        graphics.DrawString(codex5h, valueFont, foreground, new RectangleF(firstColumn, 12.5f, columnWidth, rowHeight), compactText);
-                        graphics.DrawString(claude5h, valueFont, foreground, new RectangleF(firstColumn, 24.5f, columnWidth, rowHeight), compactText);
+                        graphics.DrawString(codexAgents, valueFont, foreground, new RectangleF(firstColumn, 12.5f, columnWidth, rowHeight), compactText);
+                        graphics.DrawString(claudeAgents, valueFont, foreground, new RectangleF(firstColumn, 24.5f, columnWidth, rowHeight), compactText);
                         graphics.DrawString(codex7d, valueFont, foreground, new RectangleF(secondColumn, 12.5f, columnWidth, rowHeight), compactText);
                         graphics.DrawString(claude7d, valueFont, foreground, new RectangleF(secondColumn, 24.5f, columnWidth, rowHeight), compactText);
                     }
@@ -469,17 +470,17 @@ namespace UsageBar
 
                 graphics.FillEllipse(codexColor, 9, 8, 4.5f, 4.5f);
                 graphics.FillEllipse(claudeColor, 9, 26, 4.5f, 4.5f);
-                graphics.DrawString("Codex", labelFont, foreground, new RectangleF(17, 2, 44, 16), text);
-                graphics.DrawString("Claude", labelFont, foreground, new RectangleF(17, 20, 44, 16), text);
+                graphics.DrawString("Codex", labelFont, foreground, new RectangleF(17, 2, 40, 16), text);
+                graphics.DrawString("Claude", labelFont, foreground, new RectangleF(17, 20, 40, 16), text);
 
-                graphics.DrawString("5h", windowFont, muted, new RectangleF(62, 3, 15, 16), text);
-                graphics.DrawString("5h", windowFont, muted, new RectangleF(62, 21, 15, 16), text);
-                graphics.DrawString("7d", windowFont, muted, new RectangleF(114, 3, 15, 16), text);
-                graphics.DrawString("7d", windowFont, muted, new RectangleF(114, 21, 15, 16), text);
-                graphics.DrawString(codex5h, valueFont, foreground, new RectangleF(77, 2, 35, 16), text);
-                graphics.DrawString(claude5h, valueFont, foreground, new RectangleF(77, 20, 35, 16), text);
-                graphics.DrawString(codex7d, valueFont, foreground, new RectangleF(129, 2, 35, 16), text);
-                graphics.DrawString(claude7d, valueFont, foreground, new RectangleF(129, 20, 35, 16), text);
+                graphics.DrawString("agents", windowFont, muted, new RectangleF(58, 3, 27, 16), text);
+                graphics.DrawString("agents", windowFont, muted, new RectangleF(58, 21, 27, 16), text);
+                graphics.DrawString("7d", windowFont, muted, new RectangleF(102, 3, 13, 16), text);
+                graphics.DrawString("7d", windowFont, muted, new RectangleF(102, 21, 13, 16), text);
+                graphics.DrawString(codexAgents, valueFont, foreground, new RectangleF(85, 2, 15, 16), text);
+                graphics.DrawString(claudeAgents, valueFont, foreground, new RectangleF(85, 20, 15, 16), text);
+                graphics.DrawString(codex7d, valueFont, foreground, new RectangleF(115, 2, 37, 16), text);
+                graphics.DrawString(claude7d, valueFont, foreground, new RectangleF(115, 20, 37, 16), text);
             }
         }
 

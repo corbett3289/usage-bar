@@ -1,5 +1,11 @@
 # Usage Bar changelog
 
+## 2026-11-27 (`pro-max` branch)
+
+- Removed the five-hour window from the meter, the details panel and manual Claude entry, for plans with only a weekly allowance.
+- Added an estimated count of agents working now in the freed column, for Codex and Claude separately. It reads Claude Code's session status files, recent subagent transcripts and recently written Codex rollouts. It uses no hooks.
+- Narrowed the full meter so it stays in its full layout on a busier taskbar.
+
 ## 2026-11-27
 
 - Added a Claude Desktop source. An hourly Desktop scheduled task copies the plan usage card to `claude-desktop.json`, and the newest Claude Code, Claude Desktop or manual observation wins for each window. Per-model weekly limits appear in the details panel.

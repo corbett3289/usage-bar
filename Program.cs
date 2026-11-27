@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
+using System.Globalization;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Threading;
@@ -32,6 +33,7 @@ namespace UsageBar
         private static readonly TimeSpan CodexStaleAfter = TimeSpan.FromMinutes(10);
         // The Claude Desktop check runs hourly with a few minutes of scheduler jitter.
         private static readonly TimeSpan ClaudeStaleAfter = TimeSpan.FromMinutes(90);
+        private static readonly TimeSpan AgentInterval = TimeSpan.FromSeconds(5);
         private const int TrayTextLimit = 63;
         private readonly TaskbarOverlay overlay;
         private readonly NotifyIcon tray;
@@ -51,6 +53,9 @@ namespace UsageBar
         private string claudeStatus;
         private DateTimeOffset nextCodexRead;
         private DateTimeOffset nextClaudeRead;
+        private Task<AgentCounts> agentRequest;
+        private AgentCounts agents;
+        private DateTimeOffset nextAgentRead;
 
         public UsageBarContext()
         {
@@ -95,26 +100,49 @@ namespace UsageBar
                 nextClaudeRead = now.AddSeconds(3);
             }
 
+            // Agent counts come from a passive file scan, kept off the UI thread like the Codex request.
+            if (agentRequest != null && agentRequest.IsCompleted)
+            {
+                AgentCounts result = null;
+                try { result = agentRequest.GetAwaiter().GetResult(); }
+                catch (Exception) { }
+                agents = result;
+                agentRequest = null;
+                nextAgentRead = now + AgentInterval;
+            }
+            if (agentRequest == null && now >= nextAgentRead) agentRequest = Task.Run(() => AgentActivity.Read());
+            string codexAgents = agents != null && agents.CodexAvailable ? agents.Codex.ToString(CultureInfo.InvariantCulture) : UsageReading.NoValue;
+            string claudeAgents = agents != null && agents.ClaudeAvailable ? agents.Claude.ToString(CultureInfo.InvariantCulture) : UsageReading.NoValue;
+
+            // This build is for plans without a five-hour window, so only the weekly allowance is shown.
             var readings = new[]
             {
-                new UsageReading("Codex", "5 hours", codex.FiveHour, now, CodexStaleAfter, codexStatus != null),
                 new UsageReading("Codex", "7 days", codex.SevenDay, now, CodexStaleAfter, codexStatus != null),
-                new UsageReading("Claude", "5 hours", claude.FiveHour, now, ClaudeStaleAfter, claudeStatus != null),
                 new UsageReading("Claude", "7 days", claude.SevenDay, now, ClaudeStaleAfter, claudeStatus != null)
             };
-            overlay.SetRows(readings[0].Remaining, readings[1].Remaining, readings[2].Remaining, readings[3].Remaining);
-            UpdateTrayText(readings);
+            overlay.SetRows(codexAgents, readings[0].Remaining, claudeAgents, readings[1].Remaining);
+            UpdateTrayText(readings, codexAgents, claudeAgents);
             if (details != null && !details.IsDisposed && details.Visible)
             {
                 string currentCodexStatus = codexRequest != null ? "Checking Codex usage…" : codexStatus;
-                if (currentCodexStatus == null && codex.FiveHour == null && codex.SevenDay == null) currentCodexStatus = "Codex returned no five-hour or weekly allowance.";
+                if (currentCodexStatus == null && codex.SevenDay == null) currentCodexStatus = "Codex returned no weekly allowance.";
                 string currentClaudeStatus = claudeStatus;
-                if (currentClaudeStatus == null && claude.FiveHour == null && claude.SevenDay == null) currentClaudeStatus = "Waiting for Claude Code, the Claude Desktop check, or a manual snapshot.";
+                if (currentClaudeStatus == null && claude.SevenDay == null) currentClaudeStatus = "Waiting for Claude Code, the Claude Desktop check, or a manual snapshot.";
                 string modelLimits = DescribeModelLimits(now);
                 if (modelLimits != null) currentClaudeStatus = currentClaudeStatus == null ? modelLimits : currentClaudeStatus + " " + modelLimits;
                 string meterStatus = overlay.HiddenReason == null ? null : "Taskbar meter hidden: " + overlay.HiddenReason + ".";
-                details.UpdateReadings(readings, currentCodexStatus, currentClaudeStatus, meterStatus, codexRequest == null);
+                details.UpdateReadings(readings, currentCodexStatus, currentClaudeStatus, DescribeAgents(), meterStatus, codexRequest == null);
             }
+        }
+
+        private string DescribeAgents()
+        {
+            if (agents == null) return "Counting agents…";
+            string codexPart = agents.CodexAvailable ? "Codex " + agents.Codex : "Codex " + UsageReading.NoValue;
+            string claudePart = agents.ClaudeAvailable ? "Claude " + agents.ClaudeSessions : "Claude " + UsageReading.NoValue;
+            if (agents.ClaudeAvailable && agents.ClaudeSubagents > 0)
+                claudePart += " (+" + agents.ClaudeSubagents + (agents.ClaudeSubagents == 1 ? " subagent)" : " subagents)");
+            return "Agents working now: " + codexPart + " · " + claudePart + ". Estimated from the agents' own session files.";
         }
 
         private void ReloadClaude()
@@ -152,23 +180,23 @@ namespace UsageBar
             return parts.Count == 0 ? null : "Claude Desktop also reports " + string.Join("; ", parts) + ".";
         }
 
-        private void UpdateTrayText(UsageReading[] readings)
+        private void UpdateTrayText(UsageReading[] readings, string codexAgents, string claudeAgents)
         {
-            string text = TrayLine("Codex", readings[0].Remaining, readings[1].Remaining) + "\n" +
-                TrayLine("Claude", readings[2].Remaining, readings[3].Remaining);
-            if (overlay.HiddenReason != null) text += "\nTaskbar meter hidden";
+            string text = TrayLine("Codex", readings[0].Remaining, codexAgents) + "\n" +
+                TrayLine("Claude", readings[1].Remaining, claudeAgents);
+            const string hiddenNote = "\nTaskbar meter hidden";
+            if (overlay.HiddenReason != null && text.Length + hiddenNote.Length <= TrayTextLimit) text += hiddenNote;
             if (text.Length > TrayTextLimit) text = text.Substring(0, TrayTextLimit);
             if (text == trayText) return;
             trayText = text;
             tray.Text = text;
         }
 
-        private static string TrayLine(string provider, string fiveHour, string sevenDay)
+        private static string TrayLine(string provider, string sevenDay, string agentCount)
         {
-            string line = provider;
-            if (fiveHour != UsageReading.NoValue) line += " 5h " + fiveHour;
-            if (sevenDay != UsageReading.NoValue) line += " 7d " + sevenDay;
-            return line == provider ? provider + " " + UsageReading.NoValue : line;
+            string line = provider + " 7d " + sevenDay;
+            if (agentCount != UsageReading.NoValue) line += " · " + agentCount + (agentCount == "1" ? " agent" : " agents");
+            return line;
         }
 
         private void RefreshNow()

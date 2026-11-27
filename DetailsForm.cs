@@ -19,7 +19,7 @@ namespace UsageBar
             Text = "Codex and Claude usage";
             StartPosition = FormStartPosition.CenterScreen;
             AutoScaleMode = AutoScaleMode.Dpi;
-            ClientSize = new Size(770, 330);
+            ClientSize = new Size(770, 290);
             MinimumSize = Size;
             Font = new Font("Segoe UI", 9f);
 
@@ -46,7 +46,7 @@ namespace UsageBar
             AddColumn("Reset (local time)", 230);
             AddColumn("Observed", 100);
             AddColumn("Source", 100);
-            grid.Rows.Add(4);
+            grid.Rows.Add(2);
 
             status = new Label { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, AutoEllipsis = true };
             refresh = MakeButton("Refresh now", refreshNow);
@@ -65,7 +65,7 @@ namespace UsageBar
             layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 84));
+            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 100));
             layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 38));
             layout.Controls.Add(new Label { AutoSize = true, Text = "Included allowance remaining", Margin = new Padding(3, 1, 0, 7) }, 0, 0);
             layout.Controls.Add(grid, 0, 1);
@@ -76,7 +76,7 @@ namespace UsageBar
             grid.ClearSelection();
         }
 
-        public void UpdateReadings(UsageReading[] readings, string codexStatus, string claudeStatus, string meterStatus, bool canRefresh)
+        public void UpdateReadings(UsageReading[] readings, string codexStatus, string claudeStatus, string agentStatus, string meterStatus, bool canRefresh)
         {
             for (int index = 0; index < readings.Length; index++)
             {
@@ -90,7 +90,7 @@ namespace UsageBar
             }
             bool hasStaleValue = Array.Exists(readings, reading => reading.Remaining.StartsWith("~", StringComparison.Ordinal));
             string legend = hasStaleValue ? "~ Last reported value" : null;
-            status.Text = string.Join(Environment.NewLine, Array.FindAll(new[] { codexStatus, claudeStatus, meterStatus, legend }, value => !string.IsNullOrEmpty(value)));
+            status.Text = string.Join(Environment.NewLine, Array.FindAll(new[] { agentStatus, codexStatus, claudeStatus, meterStatus, legend }, value => !string.IsNullOrEmpty(value)));
             refresh.Enabled = canRefresh;
         }
 
@@ -118,9 +118,7 @@ namespace UsageBar
 
     internal sealed class ManualUsageDialog : Form
     {
-        private readonly TextBox fiveHour;
         private readonly TextBox sevenDay;
-        private readonly DateTimePicker fiveHourReset;
         private readonly DateTimePicker sevenDayReset;
         private readonly Label error;
 
@@ -131,7 +129,7 @@ namespace UsageBar
             Font = new Font("Segoe UI", 9f);
             StartPosition = FormStartPosition.CenterParent;
             FormBorderStyle = FormBorderStyle.FixedDialog;
-            ClientSize = new Size(502, 213);
+            ClientSize = new Size(502, 183);
             MaximizeBox = false;
             MinimizeBox = false;
             ShowInTaskbar = false;
@@ -145,21 +143,16 @@ namespace UsageBar
             layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 34));
             Controls.Add(layout);
 
-            var instructions = new Label { Text = "Copy the used percentage from Claude Usage for either window.", AutoSize = true, Margin = new Padding(3, 0, 3, 12) };
+            var instructions = new Label { Text = "Copy the used percentage for Current week (all models) from Claude Usage.", AutoSize = true, Margin = new Padding(3, 0, 3, 12) };
             layout.Controls.Add(instructions, 0, 0);
             layout.SetColumnSpan(instructions, 3);
             layout.Controls.Add(FieldLabel("% used"), 1, 1);
             layout.Controls.Add(FieldLabel("Reset time (optional)"), 2, 1);
-            layout.Controls.Add(FieldLabel("Current session"), 0, 2);
-            layout.Controls.Add(FieldLabel("Week (all models)"), 0, 3);
-            fiveHour = PercentBox("Session percentage used");
+            layout.Controls.Add(FieldLabel("Week (all models)"), 0, 2);
             sevenDay = PercentBox("All-model weekly percentage used");
-            fiveHourReset = ResetPicker("Session reset time");
             sevenDayReset = ResetPicker("All-model weekly reset time");
-            layout.Controls.Add(fiveHour, 1, 2);
-            layout.Controls.Add(sevenDay, 1, 3);
-            layout.Controls.Add(fiveHourReset, 2, 2);
-            layout.Controls.Add(sevenDayReset, 2, 3);
+            layout.Controls.Add(sevenDay, 1, 2);
+            layout.Controls.Add(sevenDayReset, 2, 2);
 
             error = new Label { Dock = DockStyle.Fill, ForeColor = SystemColors.HotTrack, TextAlign = ContentAlignment.MiddleLeft };
             layout.Controls.Add(error, 0, 4);
@@ -179,15 +172,14 @@ namespace UsageBar
         private void SaveSnapshot()
         {
             DateTimeOffset now = DateTimeOffset.UtcNow;
-            QuotaWindow session;
             QuotaWindow week;
-            if (!TryWindow(fiveHour, fiveHourReset, now, out session) || !TryWindow(sevenDay, sevenDayReset, now, out week)) return;
-            if (session == null && week == null)
+            if (!TryWindow(sevenDay, sevenDayReset, now, out week)) return;
+            if (week == null)
             {
-                error.Text = "Enter the used percentage for at least one window.";
+                error.Text = "Enter the used percentage for the week.";
                 return;
             }
-            try { ManualClaude.Save(session, week); }
+            try { ManualClaude.Save(null, week); }
             catch (IOException) { error.Text = "The local snapshot could not be saved."; return; }
             catch (UnauthorizedAccessException) { error.Text = "The local snapshot could not be saved."; return; }
             DialogResult = DialogResult.OK;
@@ -202,7 +194,7 @@ namespace UsageBar
             if (text.EndsWith("%", StringComparison.Ordinal)) text = text.Substring(0, text.Length - 1).TrimEnd();
             if (!ManualClaude.TryPercent(text, CultureInfo.CurrentCulture, out percent))
             {
-                error.Text = "Use a percentage from 0 to 100 for each window you update.";
+                error.Text = "Use a percentage from 0 to 100.";
                 used.Focus();
                 return false;
             }

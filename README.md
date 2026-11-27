@@ -1,8 +1,19 @@
 # Usage Bar
 
-Usage Bar is a small Windows 11 utility that shows your remaining Codex and Claude allowance between Weather and Start. `5h` is the session window and `7d` is the weekly window. A dash means the current value is unavailable. A tilde marks a last reported value.
+Usage Bar is a small Windows 11 utility that shows your remaining Codex and Claude allowance between Weather and Start. A dash means the current value is unavailable. A tilde marks a last reported value.
 
-![Usage Bar showing sample five-hour and weekly values for Codex and Claude](docs/usage-bar-demo.png)
+**This is the `pro-max` branch** for plans with a weekly allowance and no five-hour window, such as ChatGPT Pro and Claude's higher tiers. It drops the `5h` column. In that space, **agents** shows how many Codex and Claude agents are working right now. `7d` is the weekly allowance remaining. The `main` branch keeps the five-hour window.
+
+![Usage Bar showing sample agent counts and weekly values for Codex and Claude](docs/usage-bar-demo.png)
+
+## Agents working now
+
+The count is an estimate that Usage Bar reads from files the agents already write. It installs no hooks and never runs inside Claude Code or Codex, so it can't slow them down. It checks every five seconds.
+
+- **Claude:** Claude Code keeps a status file for each running session in `%USERPROFILE%\.claude\sessions`. Sessions marked busy count, along with their subagents that wrote a transcript in the last 90 seconds. Idle sessions that are waiting for you don't count. This covers both terminal and Claude Desktop sessions.
+- **Codex:** Codex appends to a rollout file under `%USERPROFILE%\.codex\sessions` while a thread works. Rollouts written in the last two minutes count. A long command that prints nothing for more than two minutes can drop out of the count until the thread writes again.
+
+The details panel splits Claude sessions from subagents. Hover over the tray icon to see both counts with the weekly values.
 
 ## Launch
 
@@ -34,7 +45,7 @@ The bar uses the file's write time as the observation time. It reads the all-mod
 
 ## Claude Desktop or web
 
-Select **Open Claude Usage** from the details window. Copy the used percentages for **Current session** or **Current week (all models)** with **Enter Claude usage**. Reset times are optional and use Windows local time. Saving one window keeps the other window's earlier snapshot. The bar converts usage to remaining allowance. [Claude Usage](https://claude.ai/settings/usage)
+Select **Open Claude Usage** from the details window. Copy the used percentage for **Current week (all models)** with **Enter Claude usage**. The reset time is optional and uses Windows local time. The bar converts usage to remaining allowance. [Claude Usage](https://claude.ai/settings/usage)
 
 ## Automatic Claude Code updates
 
