@@ -14,12 +14,8 @@ namespace UsageBar
 {
     internal sealed class TaskbarOverlay : Form
     {
-        internal const int CardWidth = 156;
-        private const int MinimumCardWidth = 114;
-        internal const int CardHeight = 39;
         private const int AnchorRefreshMs = 600;
         private const int AnchorExpiryMs = 1800;
-        private const string NoValue = "\u2014";
 
         private readonly Timer placementTimer;
         private readonly Stopwatch clock = Stopwatch.StartNew();
@@ -30,10 +26,8 @@ namespace UsageBar
         private Rectangle paintedBounds;
         private bool needsPaint = true;
         private bool overlayEnabled = true;
-        private string codexAgents = NoValue;
-        private string codex7d = NoValue;
-        private string claudeAgents = NoValue;
-        private string claude7d = NoValue;
+        private CardModel card;
+        private string cardSignature;
 
         public TaskbarOverlay()
         {
@@ -57,36 +51,51 @@ namespace UsageBar
         // Why the meter is not on the taskbar right now, or null while it is showing.
         public string HiddenReason { get; private set; }
 
+        // Right-click opens the display menu. Left-click opens the details panel.
+        public event EventHandler MenuRequested;
+        public event EventHandler DetailsRequested;
+
         protected override CreateParams CreateParams
         {
             get
             {
+                // Not WS_EX_TRANSPARENT: the card takes clicks. Its transparent corners still pass clicks to the taskbar.
                 var parameters = base.CreateParams;
-                const int WS_EX_TRANSPARENT = 0x00000020;
                 const int WS_EX_TOOLWINDOW = 0x00000080;
                 const int WS_EX_LAYERED = 0x00080000;
                 const int WS_EX_NOACTIVATE = 0x08000000;
-                parameters.ExStyle |= WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_LAYERED | WS_EX_NOACTIVATE;
+                parameters.ExStyle |= WS_EX_TOOLWINDOW | WS_EX_LAYERED | WS_EX_NOACTIVATE;
                 return parameters;
             }
         }
 
-        public void SetRows(string codexAgents, string codex7d, string claudeAgents, string claude7d)
+        protected override void WndProc(ref Message message)
         {
-            codexAgents = codexAgents ?? NoValue;
-            codex7d = codex7d ?? NoValue;
-            claudeAgents = claudeAgents ?? NoValue;
-            claude7d = claude7d ?? NoValue;
-            if (this.codexAgents == codexAgents && this.codex7d == codex7d &&
-                this.claudeAgents == claudeAgents && this.claude7d == claude7d)
+            const int WM_MOUSEACTIVATE = 0x0021;
+            const int MA_NOACTIVATE = 3;
+            if (message.Msg == WM_MOUSEACTIVATE)
             {
+                // A click on the meter must not take focus from the app you are using.
+                message.Result = new IntPtr(MA_NOACTIVATE);
                 return;
             }
+            base.WndProc(ref message);
+        }
 
-            this.codexAgents = codexAgents;
-            this.codex7d = codex7d;
-            this.claudeAgents = claudeAgents;
-            this.claude7d = claude7d;
+        protected override void OnMouseUp(MouseEventArgs args)
+        {
+            base.OnMouseUp(args);
+            EventHandler handler = args.Button == MouseButtons.Right ? MenuRequested :
+                args.Button == MouseButtons.Left ? DetailsRequested : null;
+            if (handler != null) handler(this, EventArgs.Empty);
+        }
+
+        public void SetCard(CardModel model)
+        {
+            string signature = model == null ? null : model.Signature;
+            if (signature == cardSignature) return;
+            card = model;
+            cardSignature = signature;
             needsPaint = true;
         }
 
@@ -163,8 +172,15 @@ namespace UsageBar
                 return;
             }
 
+            if (card == null || card.IsEmpty)
+            {
+                HideCard("nothing is selected to show on it");
+                return;
+            }
+
             int dpi = (int)Native.GetDpiForWindow(taskbar);
-            Rectangle bounds = CalculateBounds(taskbarBounds, anchors.Widgets, anchors.Start, dpi);
+            Rectangle bounds = CalculateBounds(taskbarBounds, anchors.Widgets, anchors.Start, dpi,
+                card.FullWidth, card.MinimumWidth, card.Height);
             if (bounds.IsEmpty)
             {
                 HideCard("there isn't enough room between Weather and Start, even for the compact layout");
@@ -249,7 +265,9 @@ namespace UsageBar
                 (int)Math.Ceiling(bounds.Right), (int)Math.Ceiling(bounds.Bottom));
         }
 
-        internal static Rectangle CalculateBounds(Rectangle taskbar, Rectangle widgets, Rectangle start, int dpi)
+        // The card takes its full width when it fits and shrinks toward its compact minimum when the gap narrows.
+        internal static Rectangle CalculateBounds(Rectangle taskbar, Rectangle widgets, Rectangle start, int dpi,
+            int cardWidth, int minimumWidth, int cardHeight)
         {
             if (dpi <= 0 || taskbar.IsEmpty || widgets.IsEmpty || start.IsEmpty ||
                 !taskbar.Contains(widgets) || !taskbar.Contains(start))
@@ -258,12 +276,12 @@ namespace UsageBar
             }
 
             int available = start.Left - widgets.Right;
-            int preferredWidth = Scale(CardWidth, dpi);
+            int preferredWidth = Scale(cardWidth, dpi);
             int padding = Scale(6, dpi);
             if (available < preferredWidth + 2 * padding) padding = Scale(4, dpi);
             int width = Math.Min(preferredWidth, available - 2 * padding);
-            int height = Scale(CardHeight, dpi);
-            if (width < Scale(MinimumCardWidth, dpi) || taskbar.Height < height + Scale(4, dpi))
+            int height = Scale(cardHeight, dpi);
+            if (width < Scale(Math.Min(minimumWidth, cardWidth), dpi) || taskbar.Height < height + Scale(4, dpi))
             {
                 return Rectangle.Empty;
             }
@@ -383,9 +401,9 @@ namespace UsageBar
                 using (var graphics = Graphics.FromImage(surface))
                 {
                     graphics.Clear(Color.Transparent);
-                    float width = bounds.Width == Scale(CardWidth, dpi) ? CardWidth : bounds.Width * 96f / dpi;
-                    graphics.ScaleTransform(bounds.Width / width, (float)bounds.Height / CardHeight);
-                    DrawCard(graphics, width, codexAgents, codex7d, claudeAgents, claude7d);
+                    float width = bounds.Width == Scale(card.FullWidth, dpi) ? card.FullWidth : bounds.Width * 96f / dpi;
+                    graphics.ScaleTransform(bounds.Width / width, (float)bounds.Height / card.Height);
+                    DrawCard(graphics, card, width);
                 }
 
                 var destination = new Native.Point { X = bounds.Left, Y = bounds.Top };
@@ -413,11 +431,14 @@ namespace UsageBar
             }
         }
 
-        // The first column is the number of agents working now. The second is the weekly allowance remaining.
-        internal static void DrawCard(Graphics graphics, float width, string codexAgents, string codex7d, string claudeAgents, string claude7d)
+        // Draws the visible tools as rows and the visible values as columns, in card units (96 DPI).
+        // At its full width each row reads "dot name label value label value". Narrower cards put the
+        // column labels in a header row and right-align the values under them.
+        internal static void DrawCard(Graphics graphics, CardModel model, float width)
         {
             graphics.SmoothingMode = SmoothingMode.AntiAlias;
             graphics.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+            float height = model.Height;
 
             using (var outline = new GraphicsPath())
             using (var background = new SolidBrush(Color.FromArgb(242, 31, 34, 41)))
@@ -425,8 +446,6 @@ namespace UsageBar
             using (var divider = new Pen(Color.FromArgb(80, 92, 98, 112)))
             using (var foreground = new SolidBrush(Color.FromArgb(246, 247, 251)))
             using (var muted = new SolidBrush(Color.FromArgb(185, 192, 204)))
-            using (var codexColor = new SolidBrush(Color.FromArgb(174, 162, 250)))
-            using (var claudeColor = new SolidBrush(Color.FromArgb(244, 166, 121)))
             using (var labelFont = new Font("Segoe UI Semibold", 10, FontStyle.Regular, GraphicsUnit.Pixel))
             using (var valueFont = new Font("Segoe UI", 10, FontStyle.Regular, GraphicsUnit.Pixel))
             using (var windowFont = new Font("Segoe UI", 8, FontStyle.Regular, GraphicsUnit.Pixel))
@@ -434,54 +453,88 @@ namespace UsageBar
             {
                 outline.AddArc(0.6f, 0.6f, 15, 15, 180, 90);
                 outline.AddArc(width - 15.6f, 0.6f, 15, 15, 270, 90);
-                outline.AddArc(width - 15.6f, CardHeight - 15.6f, 15, 15, 0, 90);
-                outline.AddArc(0.6f, CardHeight - 15.6f, 15, 15, 90, 90);
+                outline.AddArc(width - 15.6f, height - 15.6f, 15, 15, 0, 90);
+                outline.AddArc(0.6f, height - 15.6f, 15, 15, 90, 90);
                 outline.CloseFigure();
 
                 graphics.FillPath(background, outline);
                 graphics.DrawPath(border, outline);
-                if (width < CardWidth)
+                if (model.IsEmpty)
                 {
-                    const float labelX = 6f;
-                    const float firstColumn = 39f;
+                    return;
+                }
+
+                if (width < model.FullWidth)
+                {
+                    const float labelX = CardModel.CompactMargin;
+                    const float firstColumn = CardModel.CompactNameBlock;
                     const float rowHeight = 12f;
-                    float columnWidth = (width - firstColumn - labelX) / 2;
-                    float secondColumn = firstColumn + columnWidth;
+                    float columnWidth = (width - firstColumn - labelX) / model.Columns.Count;
                     graphics.DrawLine(divider, labelX, 12, width - labelX, 12);
 
                     using (var compactText = new StringFormat(StringFormat.GenericTypographic) { LineAlignment = StringAlignment.Center })
                     {
                         compactText.FormatFlags |= StringFormatFlags.NoWrap;
-                        graphics.DrawString("Codex", labelFont, codexColor, new RectangleF(labelX, 12.5f, firstColumn - labelX, rowHeight), compactText);
-                        graphics.DrawString("Claude", labelFont, claudeColor, new RectangleF(labelX, 24.5f, firstColumn - labelX, rowHeight), compactText);
+                        for (int row = 0; row < model.Rows.Count; row++)
+                        {
+                            CardRow item = model.Rows[row];
+                            float top = 12.5f + row * rowHeight;
+                            compactText.Alignment = StringAlignment.Near;
+                            using (var nameBrush = new SolidBrush(item.Color))
+                            {
+                                graphics.DrawString(item.Name, labelFont, nameBrush, new RectangleF(labelX, top, firstColumn - labelX, rowHeight), compactText);
+                            }
+
+                            compactText.Alignment = StringAlignment.Far;
+                            for (int column = 0; column < model.Columns.Count; column++)
+                            {
+                                float left = firstColumn + column * columnWidth;
+                                graphics.DrawString(Value(item, column), valueFont, foreground, new RectangleF(left, top, columnWidth, rowHeight), compactText);
+                            }
+                        }
 
                         compactText.Alignment = StringAlignment.Far;
-                        graphics.DrawString("agents", windowFont, muted, new RectangleF(firstColumn, 1, columnWidth, 11), compactText);
-                        graphics.DrawString("7d", windowFont, muted, new RectangleF(secondColumn, 1, columnWidth, 11), compactText);
-                        graphics.DrawString(codexAgents, valueFont, foreground, new RectangleF(firstColumn, 12.5f, columnWidth, rowHeight), compactText);
-                        graphics.DrawString(claudeAgents, valueFont, foreground, new RectangleF(firstColumn, 24.5f, columnWidth, rowHeight), compactText);
-                        graphics.DrawString(codex7d, valueFont, foreground, new RectangleF(secondColumn, 12.5f, columnWidth, rowHeight), compactText);
-                        graphics.DrawString(claude7d, valueFont, foreground, new RectangleF(secondColumn, 24.5f, columnWidth, rowHeight), compactText);
+                        for (int column = 0; column < model.Columns.Count; column++)
+                        {
+                            float left = firstColumn + column * columnWidth;
+                            graphics.DrawString(model.Columns[column].Label, windowFont, muted, new RectangleF(left, 1, columnWidth, 11), compactText);
+                        }
                     }
                     return;
                 }
 
-                graphics.DrawLine(divider, 10, 19.5f, CardWidth - 10, 19.5f);
+                // One row sits in the middle of the shorter card. Two rows are split by a divider.
+                float firstTop = model.Rows.Count > 1 ? 2f : (height - 16f) / 2;
+                if (model.Rows.Count > 1)
+                {
+                    graphics.DrawLine(divider, 10, 19.5f, width - 10, 19.5f);
+                }
 
-                graphics.FillEllipse(codexColor, 9, 8, 4.5f, 4.5f);
-                graphics.FillEllipse(claudeColor, 9, 26, 4.5f, 4.5f);
-                graphics.DrawString("Codex", labelFont, foreground, new RectangleF(17, 2, 40, 16), text);
-                graphics.DrawString("Claude", labelFont, foreground, new RectangleF(17, 20, 40, 16), text);
+                for (int row = 0; row < model.Rows.Count; row++)
+                {
+                    CardRow item = model.Rows[row];
+                    float top = firstTop + row * 18f;
+                    using (var dot = new SolidBrush(item.Color))
+                    {
+                        graphics.FillEllipse(dot, 9, top + 6, 4.5f, 4.5f);
+                    }
+                    graphics.DrawString(item.Name, labelFont, foreground, new RectangleF(17, top, 40, 16), text);
 
-                graphics.DrawString("agents", windowFont, muted, new RectangleF(58, 3, 27, 16), text);
-                graphics.DrawString("agents", windowFont, muted, new RectangleF(58, 21, 27, 16), text);
-                graphics.DrawString("7d", windowFont, muted, new RectangleF(102, 3, 13, 16), text);
-                graphics.DrawString("7d", windowFont, muted, new RectangleF(102, 21, 13, 16), text);
-                graphics.DrawString(codexAgents, valueFont, foreground, new RectangleF(85, 2, 15, 16), text);
-                graphics.DrawString(claudeAgents, valueFont, foreground, new RectangleF(85, 20, 15, 16), text);
-                graphics.DrawString(codex7d, valueFont, foreground, new RectangleF(115, 2, 37, 16), text);
-                graphics.DrawString(claude7d, valueFont, foreground, new RectangleF(115, 20, 37, 16), text);
+                    float left = CardModel.NameBlock;
+                    for (int column = 0; column < model.Columns.Count; column++)
+                    {
+                        CardColumn spec = model.Columns[column];
+                        graphics.DrawString(spec.Label, windowFont, muted, new RectangleF(left, top + 1, spec.LabelWidth, 16), text);
+                        graphics.DrawString(Value(item, column), valueFont, foreground, new RectangleF(left + spec.LabelWidth, top, spec.ValueWidth, 16), text);
+                        left += spec.LabelWidth + spec.ValueWidth + CardModel.ColumnGap;
+                    }
+                }
             }
+        }
+
+        private static string Value(CardRow row, int column)
+        {
+            return row.Values != null && column < row.Values.Length && row.Values[column] != null ? row.Values[column] : UsageReading.NoValue;
         }
 
         private sealed class TaskbarAnchors

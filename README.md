@@ -2,9 +2,21 @@
 
 Usage Bar is a small Windows 11 utility that shows your remaining Codex and Claude allowance between Weather and Start. A dash means the current value is unavailable. A tilde marks a last reported value.
 
-**This is the `pro-max` branch** for plans with a weekly allowance and no five-hour window, such as ChatGPT Pro and Claude's higher tiers. It drops the `5h` column. In that space, **agents** shows how many Codex and Claude agents are working right now. `7d` is the weekly allowance remaining. The `main` branch keeps the five-hour window.
+By default the meter shows **agents**, how many Codex and Claude agents are working right now, and **7d**, the weekly allowance remaining. A **5h** column for the five-hour window appears when either tool reports one. Right-click the meter to choose what it shows.
 
 ![Usage Bar showing sample agent counts and weekly values for Codex and Claude](docs/usage-bar-demo.png)
+
+## Display options
+
+Right-click the meter or the tray icon, then pick items under **Show on the meter**:
+
+- **Codex** and **Claude** choose the rows. With one tool, the meter is a single row.
+- **Agents working**, **5-hour window** and **Weekly allowance** choose the columns. Fewer columns make the meter narrower, so it fits a busier taskbar.
+- **5-hour window** starts on Auto and reads **5-hour window (auto)**. It appears only while a shown tool reports a five-hour window, so plans with only a weekly allowance, such as ChatGPT Pro and Claude's higher tiers, don't get an empty column. Turning it on or off yourself replaces Auto.
+
+The menu stays open while you change these items. The last tool and the last column can't be turned off, so the meter is never empty. Choices are saved in `%LOCALAPPDATA%\UsageBar\display.json`. Delete that file to return to the defaults.
+
+Left-click the meter to open the details panel. The details panel and the tray tooltip always cover both tools.
 
 ## Agents working now
 
@@ -17,9 +29,9 @@ The details panel splits Claude sessions from subagents. Hover over the tray ico
 
 ## Launch
 
-Clone this repository or download and extract its source ZIP on Windows 11 x64. Double-click `Launch-UsageBar.cmd` in the project folder. The first launch builds the executables with the Windows-provided .NET Framework compiler. After building, you can also open `bin\UsageBar.exe` directly. To rebuild, choose **Exit** from the tray menu and run `Build-UsageBar.cmd`.
+Clone this repository or download and extract its source ZIP on Windows 11 x64. Double-click `Launch-UsageBar.cmd` in the project folder. The first launch builds the executables with the Windows-provided .NET Framework compiler. After building, you can also open `bin\UsageBar.exe` directly. To rebuild, choose **Exit** from the meter or tray menu and run `Build-UsageBar.cmd`.
 
-Select the two-bar icon in the notification area for reset times, the source of each value, and manual Claude entry. Check the tray overflow if the icon is hidden. Hover over the icon to see the remaining values. The overlay follows the primary taskbar and uses a compact layout when the gap narrows. It hides when neither layout fits, auto-hide is enabled, or a full-screen window covers that monitor. The details panel and tooltip say when and why the meter is hidden.
+Select the meter or the two-bar icon in the notification area for reset times, the source of each value, and manual Claude entry. Check the tray overflow if the icon is hidden. Hover over the icon to see the remaining values. The overlay follows the primary taskbar and uses a compact layout when the gap narrows. It hides when neither layout fits, auto-hide is enabled, or a full-screen window covers that monitor. The details panel and tooltip say when and why the meter is hidden.
 
 ## Codex
 
@@ -45,7 +57,7 @@ The bar uses the file's write time as the observation time. It reads the all-mod
 
 ## Claude Desktop or web
 
-Select **Open Claude Usage** from the details window. Copy the used percentage for **Current week (all models)** with **Enter Claude usage**. The reset time is optional and uses Windows local time. The bar converts usage to remaining allowance. [Claude Usage](https://claude.ai/settings/usage)
+Select **Open Claude Usage** from the details window. Copy the used percentage for **Current week (all models)** with **Enter Claude usage**. While the meter shows the 5-hour window, the dialog also takes **Current session**. The reset time is optional and uses Windows local time. The bar converts usage to remaining allowance. [Claude Usage](https://claude.ai/settings/usage)
 
 ## Automatic Claude Code updates
 

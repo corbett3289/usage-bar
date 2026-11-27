@@ -14,7 +14,7 @@ namespace UsageBar
         private readonly Label status;
         private readonly Button refresh;
 
-        public DetailsForm(Action refreshNow, Action snapshotSaved)
+        public DetailsForm(Action refreshNow, Action snapshotSaved, Func<bool> showFiveHour)
         {
             Text = "Codex and Claude usage";
             StartPosition = FormStartPosition.CenterScreen;
@@ -55,7 +55,7 @@ namespace UsageBar
             controls.Controls.Add(MakeButton("Open Claude Usage", OpenClaudeUsage));
             controls.Controls.Add(MakeButton("Enter Claude usage…", delegate
             {
-                using (var dialog = new ManualUsageDialog())
+                using (var dialog = new ManualUsageDialog(showFiveHour()))
                 {
                     if (dialog.ShowDialog(this) == DialogResult.OK) snapshotSaved();
                 }
@@ -78,6 +78,7 @@ namespace UsageBar
 
         public void UpdateReadings(UsageReading[] readings, string codexStatus, string claudeStatus, string agentStatus, string meterStatus, bool canRefresh)
         {
+            SetRowCount(readings.Length);
             for (int index = 0; index < readings.Length; index++)
             {
                 UsageReading reading = readings[index];
@@ -92,6 +93,22 @@ namespace UsageBar
             string legend = hasStaleValue ? "~ Last reported value" : null;
             status.Text = string.Join(Environment.NewLine, Array.FindAll(new[] { agentStatus, codexStatus, claudeStatus, meterStatus, legend }, value => !string.IsNullOrEmpty(value)));
             refresh.Enabled = canRefresh;
+        }
+
+        // The five-hour rows come and go with the display options. The window grows or shrinks to match.
+        private void SetRowCount(int count)
+        {
+            int current = grid.Rows.Count;
+            if (count == current || count <= 0) return;
+            int rowHeight = current > 0 ? grid.Rows[0].Height : grid.RowTemplate.Height;
+            if (count > current) grid.Rows.Add(count - current);
+            else while (grid.Rows.Count > count) grid.Rows.RemoveAt(grid.Rows.Count - 1);
+            grid.ClearSelection();
+
+            int change = (count - current) * rowHeight;
+            int previousHeight = Height;
+            MinimumSize = new Size(MinimumSize.Width, MinimumSize.Height + change);
+            if (WindowState == FormWindowState.Normal) Height = Math.Max(MinimumSize.Height, previousHeight + change);
         }
 
         private void AddColumn(string title, float weight)
@@ -118,18 +135,21 @@ namespace UsageBar
 
     internal sealed class ManualUsageDialog : Form
     {
+        private readonly TextBox fiveHour;
         private readonly TextBox sevenDay;
+        private readonly DateTimePicker fiveHourReset;
         private readonly DateTimePicker sevenDayReset;
         private readonly Label error;
 
-        public ManualUsageDialog()
+        // The session row appears only while the meter shows the five-hour window.
+        public ManualUsageDialog(bool includeSession)
         {
             Text = "Enter Claude usage";
             AutoScaleMode = AutoScaleMode.Dpi;
             Font = new Font("Segoe UI", 9f);
             StartPosition = FormStartPosition.CenterParent;
             FormBorderStyle = FormBorderStyle.FixedDialog;
-            ClientSize = new Size(502, 183);
+            ClientSize = new Size(502, includeSession ? 213 : 183);
             MaximizeBox = false;
             MinimizeBox = false;
             ShowInTaskbar = false;
@@ -143,16 +163,29 @@ namespace UsageBar
             layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 34));
             Controls.Add(layout);
 
-            var instructions = new Label { Text = "Copy the used percentage for Current week (all models) from Claude Usage.", AutoSize = true, Margin = new Padding(3, 0, 3, 12) };
+            string instructionText = includeSession
+                ? "Copy the used percentage from Claude Usage for either window."
+                : "Copy the used percentage for Current week (all models) from Claude Usage.";
+            var instructions = new Label { Text = instructionText, AutoSize = true, Margin = new Padding(3, 0, 3, 12) };
             layout.Controls.Add(instructions, 0, 0);
             layout.SetColumnSpan(instructions, 3);
             layout.Controls.Add(FieldLabel("% used"), 1, 1);
             layout.Controls.Add(FieldLabel("Reset time (optional)"), 2, 1);
-            layout.Controls.Add(FieldLabel("Week (all models)"), 0, 2);
+            int weekRow = 2;
+            if (includeSession)
+            {
+                layout.Controls.Add(FieldLabel("Current session"), 0, 2);
+                fiveHour = PercentBox("Session percentage used");
+                fiveHourReset = ResetPicker("Session reset time");
+                layout.Controls.Add(fiveHour, 1, 2);
+                layout.Controls.Add(fiveHourReset, 2, 2);
+                weekRow = 3;
+            }
+            layout.Controls.Add(FieldLabel("Week (all models)"), 0, weekRow);
             sevenDay = PercentBox("All-model weekly percentage used");
             sevenDayReset = ResetPicker("All-model weekly reset time");
-            layout.Controls.Add(sevenDay, 1, 2);
-            layout.Controls.Add(sevenDayReset, 2, 2);
+            layout.Controls.Add(sevenDay, 1, weekRow);
+            layout.Controls.Add(sevenDayReset, 2, weekRow);
 
             error = new Label { Dock = DockStyle.Fill, ForeColor = SystemColors.HotTrack, TextAlign = ContentAlignment.MiddleLeft };
             layout.Controls.Add(error, 0, 4);
@@ -172,14 +205,16 @@ namespace UsageBar
         private void SaveSnapshot()
         {
             DateTimeOffset now = DateTimeOffset.UtcNow;
+            QuotaWindow session = null;
             QuotaWindow week;
+            if (fiveHour != null && !TryWindow(fiveHour, fiveHourReset, now, out session)) return;
             if (!TryWindow(sevenDay, sevenDayReset, now, out week)) return;
-            if (week == null)
+            if (session == null && week == null)
             {
-                error.Text = "Enter the used percentage for the week.";
+                error.Text = fiveHour != null ? "Enter the used percentage for at least one window." : "Enter the used percentage for the week.";
                 return;
             }
-            try { ManualClaude.Save(null, week); }
+            try { ManualClaude.Save(session, week); }
             catch (IOException) { error.Text = "The local snapshot could not be saved."; return; }
             catch (UnauthorizedAccessException) { error.Text = "The local snapshot could not be saved."; return; }
             DialogResult = DialogResult.OK;

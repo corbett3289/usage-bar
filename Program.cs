@@ -35,7 +35,16 @@ namespace UsageBar
         private static readonly TimeSpan ClaudeStaleAfter = TimeSpan.FromMinutes(90);
         private static readonly TimeSpan AgentInterval = TimeSpan.FromSeconds(5);
         private const int TrayTextLimit = 63;
+        private const string KeepMenuOpen = "keep-open";
+        private static readonly TimeSpan FiveHourWindow = TimeSpan.FromHours(5);
         private readonly TaskbarOverlay overlay;
+        private readonly DisplayOptions options;
+        private readonly ToolStripMenuItem codexItem;
+        private readonly ToolStripMenuItem claudeItem;
+        private readonly ToolStripMenuItem agentsItem;
+        private readonly ToolStripMenuItem fiveHourItem;
+        private readonly ToolStripMenuItem weeklyItem;
+        private bool showingFiveHour;
         private readonly NotifyIcon tray;
         private readonly Icon trayIcon;
         private readonly ContextMenuStrip menu;
@@ -60,17 +69,31 @@ namespace UsageBar
         public UsageBarContext()
         {
             overlay = new TaskbarOverlay();
+            options = DisplayOptions.Load();
             trayIcon = CreateTrayIcon();
+
+            // The meter and the tray icon share this menu.
             menu = new ContextMenuStrip();
             menu.Items.Add("Usage details", null, delegate { ShowDetails(); });
             refreshItem = (ToolStripMenuItem)menu.Items.Add("Refresh now", null, delegate { RefreshNow(); });
+            menu.Items.Add(new ToolStripSeparator());
+            menu.Items.Add(new ToolStripMenuItem("Show on the meter") { Enabled = false });
+            codexItem = AddToggle("Codex", delegate { options.Codex = !options.Codex; });
+            claudeItem = AddToggle("Claude", delegate { options.Claude = !options.Claude; });
+            agentsItem = AddToggle("Agents working", delegate { options.Agents = !options.Agents; });
+            fiveHourItem = AddToggle("5-hour window", delegate { options.FiveHour = !showingFiveHour; });
+            weeklyItem = AddToggle("Weekly allowance", delegate { options.Weekly = !options.Weekly; });
+            menu.Items.Add(new ToolStripSeparator());
             var showOverlay = new ToolStripMenuItem("Show taskbar meter") { Checked = true, CheckOnClick = true };
             showOverlay.CheckedChanged += delegate { overlay.SetOverlayEnabled(showOverlay.Checked); };
             menu.Items.Add(showOverlay);
-            menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add("Exit", null, delegate { ExitThread(); });
+            menu.Opening += delegate { SyncMenu(); };
+            menu.Closing += KeepMenuOpenForToggles;
             tray = new NotifyIcon { Icon = trayIcon, Text = "Codex and Claude usage", ContextMenuStrip = menu, Visible = true };
             tray.MouseClick += delegate(object sender, MouseEventArgs args) { if (args.Button == MouseButtons.Left) ShowDetails(); };
+            overlay.MenuRequested += delegate { ShowMenuAtCursor(); };
+            overlay.DetailsRequested += delegate { ShowDetails(); };
 
             timer = new System.Windows.Forms.Timer { Interval = 1000 };
             timer.Tick += delegate { Update(); };
@@ -114,18 +137,23 @@ namespace UsageBar
             string codexAgents = agents != null && agents.CodexAvailable ? agents.Codex.ToString(CultureInfo.InvariantCulture) : UsageReading.NoValue;
             string claudeAgents = agents != null && agents.ClaudeAvailable ? agents.Claude.ToString(CultureInfo.InvariantCulture) : UsageReading.NoValue;
 
-            // This build is for plans without a five-hour window, so only the weekly allowance is shown.
-            var readings = new[]
-            {
-                new UsageReading("Codex", "7 days", codex.SevenDay, now, CodexStaleAfter, codexStatus != null),
-                new UsageReading("Claude", "7 days", claude.SevenDay, now, ClaudeStaleAfter, claudeStatus != null)
-            };
-            overlay.SetRows(codexAgents, readings[0].Remaining, claudeAgents, readings[1].Remaining);
-            UpdateTrayText(readings, codexAgents, claudeAgents);
+            // The five-hour column follows the display options. On Auto it appears only while a shown tool reports that window.
+            bool anyFiveHour = (options.Codex && IsCurrent(codex.FiveHour, now)) || (options.Claude && IsCurrent(claude.FiveHour, now));
+            showingFiveHour = options.ShowFiveHour(anyFiveHour);
+            var codexWeek = new UsageReading("Codex", "7 days", codex.SevenDay, now, CodexStaleAfter, codexStatus != null);
+            var claudeWeek = new UsageReading("Claude", "7 days", claude.SevenDay, now, ClaudeStaleAfter, claudeStatus != null);
+            var codexSession = new UsageReading("Codex", "5 hours", codex.FiveHour, now, CodexStaleAfter, codexStatus != null);
+            var claudeSession = new UsageReading("Claude", "5 hours", claude.FiveHour, now, ClaudeStaleAfter, claudeStatus != null);
+            UsageReading[] readings = showingFiveHour
+                ? new[] { codexSession, codexWeek, claudeSession, claudeWeek }
+                : new[] { codexWeek, claudeWeek };
+            overlay.SetCard(BuildCard(codexAgents, codexSession.Remaining, codexWeek.Remaining, claudeAgents, claudeSession.Remaining, claudeWeek.Remaining));
+            UpdateTrayText(codexAgents, codexSession.Remaining, codexWeek.Remaining, claudeAgents, claudeSession.Remaining, claudeWeek.Remaining);
             if (details != null && !details.IsDisposed && details.Visible)
             {
                 string currentCodexStatus = codexRequest != null ? "Checking Codex usage…" : codexStatus;
-                if (currentCodexStatus == null && codex.SevenDay == null) currentCodexStatus = "Codex returned no weekly allowance.";
+                if (currentCodexStatus == null && codex.SevenDay == null && (!showingFiveHour || codex.FiveHour == null))
+                    currentCodexStatus = showingFiveHour ? "Codex returned no five-hour or weekly allowance." : "Codex returned no weekly allowance.";
                 string currentClaudeStatus = claudeStatus;
                 if (currentClaudeStatus == null && claude.SevenDay == null) currentClaudeStatus = "Waiting for Claude Code, the Claude Desktop check, or a manual snapshot.";
                 string modelLimits = DescribeModelLimits(now);
@@ -133,6 +161,91 @@ namespace UsageBar
                 string meterStatus = overlay.HiddenReason == null ? null : "Taskbar meter hidden: " + overlay.HiddenReason + ".";
                 details.UpdateReadings(readings, currentCodexStatus, currentClaudeStatus, DescribeAgents(), meterStatus, codexRequest == null);
             }
+        }
+
+        // A five-hour window counts until its reset passes, or for five hours when no reset time is known.
+        private static bool IsCurrent(QuotaWindow window, DateTimeOffset now)
+        {
+            if (window == null) return false;
+            return window.ResetsAt.HasValue ? !window.HasReset(now) : now - window.ObservedAt < FiveHourWindow;
+        }
+
+        private CardModel BuildCard(string codexAgents, string codexSession, string codexWeek, string claudeAgents, string claudeSession, string claudeWeek)
+        {
+            var card = new CardModel();
+            if (options.Agents) card.Columns.Add(CardColumn.Agents);
+            if (showingFiveHour) card.Columns.Add(CardColumn.FiveHour);
+            if (options.Weekly) card.Columns.Add(CardColumn.Weekly);
+            if (options.Codex) card.Rows.Add(new CardRow("Codex", CardRow.CodexColor, CardValues(codexAgents, codexSession, codexWeek)));
+            if (options.Claude) card.Rows.Add(new CardRow("Claude", CardRow.ClaudeColor, CardValues(claudeAgents, claudeSession, claudeWeek)));
+            return card;
+        }
+
+        // Values in the same order as the columns in BuildCard.
+        private string[] CardValues(string agentCount, string session, string week)
+        {
+            var values = new List<string>(3);
+            if (options.Agents) values.Add(agentCount);
+            if (showingFiveHour) values.Add(session);
+            if (options.Weekly) values.Add(week);
+            return values.ToArray();
+        }
+
+        private ToolStripMenuItem AddToggle(string text, Action toggle)
+        {
+            var item = new ToolStripMenuItem(text) { Tag = KeepMenuOpen };
+            item.Click += delegate
+            {
+                toggle();
+                // With agents and weekly off, the five-hour column is the only one left, so it stops following Auto.
+                if (!options.Agents && !options.Weekly) options.FiveHour = true;
+                try { options.Save(); }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
+                Update();
+                SyncMenu();
+            };
+            menu.Items.Add(item);
+            return item;
+        }
+
+        // The last tool and the last column can't be turned off, so the meter is never empty.
+        private void SyncMenu()
+        {
+            codexItem.Checked = options.Codex;
+            claudeItem.Checked = options.Claude;
+            agentsItem.Checked = options.Agents;
+            fiveHourItem.Checked = showingFiveHour;
+            weeklyItem.Checked = options.Weekly;
+            fiveHourItem.Text = options.FiveHour.HasValue ? "5-hour window" : "5-hour window (auto)";
+
+            codexItem.Enabled = !options.Codex || options.Claude;
+            claudeItem.Enabled = !options.Claude || options.Codex;
+            int columns = (options.Agents ? 1 : 0) + (showingFiveHour ? 1 : 0) + (options.Weekly ? 1 : 0);
+            agentsItem.Enabled = !options.Agents || columns > 1;
+            fiveHourItem.Enabled = !showingFiveHour || columns > 1;
+            weeklyItem.Enabled = !options.Weekly || columns > 1;
+        }
+
+        // Toggling what the meter shows keeps the menu open so several items can be changed at once.
+        private void KeepMenuOpenForToggles(object sender, ToolStripDropDownClosingEventArgs args)
+        {
+            if (args.CloseReason != ToolStripDropDownCloseReason.ItemClicked) return;
+            foreach (ToolStripItem item in menu.Items)
+            {
+                if (item.Selected && KeepMenuOpen.Equals(item.Tag))
+                {
+                    args.Cancel = true;
+                    return;
+                }
+            }
+        }
+
+        // Like the tray icon, take the foreground first so a click anywhere else closes the menu.
+        private void ShowMenuAtCursor()
+        {
+            SetForegroundWindow(overlay.Handle);
+            menu.Show(Cursor.Position, ToolStripDropDownDirection.AboveRight);
         }
 
         private string DescribeAgents()
@@ -180,10 +293,15 @@ namespace UsageBar
             return parts.Count == 0 ? null : "Claude Desktop also reports " + string.Join("; ", parts) + ".";
         }
 
-        private void UpdateTrayText(UsageReading[] readings, string codexAgents, string claudeAgents)
+        private void UpdateTrayText(string codexAgents, string codexSession, string codexWeek, string claudeAgents, string claudeSession, string claudeWeek)
         {
-            string text = TrayLine("Codex", readings[0].Remaining, codexAgents) + "\n" +
-                TrayLine("Claude", readings[1].Remaining, claudeAgents);
+            string session = showingFiveHour ? codexSession : null;
+            string text = TrayLine("Codex", session, codexWeek, codexAgents) + "\n" +
+                TrayLine("Claude", showingFiveHour ? claudeSession : null, claudeWeek, claudeAgents);
+            // Two five-hour lines with agent counts can pass the tooltip limit. The details panel still has the counts.
+            if (text.Length > TrayTextLimit)
+                text = TrayLine("Codex", session, codexWeek, UsageReading.NoValue) + "\n" +
+                    TrayLine("Claude", showingFiveHour ? claudeSession : null, claudeWeek, UsageReading.NoValue);
             const string hiddenNote = "\nTaskbar meter hidden";
             if (overlay.HiddenReason != null && text.Length + hiddenNote.Length <= TrayTextLimit) text += hiddenNote;
             if (text.Length > TrayTextLimit) text = text.Substring(0, TrayTextLimit);
@@ -192,9 +310,9 @@ namespace UsageBar
             tray.Text = text;
         }
 
-        private static string TrayLine(string provider, string sevenDay, string agentCount)
+        private static string TrayLine(string provider, string fiveHour, string sevenDay, string agentCount)
         {
-            string line = provider + " 7d " + sevenDay;
+            string line = provider + (fiveHour != null ? " 5h " + fiveHour + " · 7d " : " 7d ") + sevenDay;
             if (agentCount != UsageReading.NoValue) line += " · " + agentCount + (agentCount == "1" ? " agent" : " agents");
             return line;
         }
@@ -214,7 +332,7 @@ namespace UsageBar
                 {
                     nextClaudeRead = DateTimeOffset.MinValue;
                     Update();
-                });
+                }, () => showingFiveHour);
             }
             if (details.WindowState == FormWindowState.Minimized) details.WindowState = FormWindowState.Normal;
             details.Show();
@@ -252,6 +370,9 @@ namespace UsageBar
 
         [DllImport("user32.dll")]
         private static extern bool DestroyIcon(IntPtr handle);
+
+        [DllImport("user32.dll")]
+        private static extern bool SetForegroundWindow(IntPtr window);
     }
 
     internal sealed class UsageReading

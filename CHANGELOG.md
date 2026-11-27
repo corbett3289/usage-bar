@@ -1,5 +1,13 @@
 # Usage Bar changelog
 
+## 2026-11-27 (display options)
+
+- Right-click the meter or the tray icon to choose what the meter shows: Codex, Claude, agents working, the 5-hour window and the weekly allowance. The menu stays open while you change items, and the last tool and the last column can't be turned off. Choices are saved in `display.json`.
+- The 5-hour window is back as an option. On Auto, the default, it appears only while a shown tool reports a five-hour window. The details panel and manual Claude entry add the session rows while it's shown.
+- With one tool the meter is a single row. Fewer columns make it narrower.
+- Left-click the meter to open the details panel. The meter now takes clicks without taking focus.
+- `main` now matches this build, so one build serves weekly-only and five-hour plans.
+
 ## 2026-11-27 (`pro-max` branch)
 
 - Removed the five-hour window from the meter, the details panel and manual Claude entry, for plans with only a weekly allowance.
