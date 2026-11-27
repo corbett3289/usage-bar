@@ -8,11 +8,29 @@ Usage Bar is a small Windows 11 utility that shows your remaining Codex and Clau
 
 Clone this repository or download and extract its source ZIP on Windows 11 x64. Double-click `Launch-UsageBar.cmd` in the project folder. The first launch builds the executables with the Windows-provided .NET Framework compiler. After building, you can also open `bin\UsageBar.exe` directly. To rebuild, choose **Exit** from the tray menu and run `Build-UsageBar.cmd`.
 
-Select the two-bar icon in the notification area for reset times, the source of each value, and manual Claude entry. Check the tray overflow if the icon is hidden. The overlay follows the primary taskbar as its layout changes. It hides when the gap is too narrow, auto-hide is enabled, or a full-screen window covers that monitor.
+Select the two-bar icon in the notification area for reset times, the source of each value, and manual Claude entry. Check the tray overflow if the icon is hidden. Hover over the icon to see the remaining values. The overlay follows the primary taskbar and uses a compact layout when the gap narrows. It hides when neither layout fits, auto-hide is enabled, or a full-screen window covers that monitor. The details panel and tooltip say when and why the meter is hidden.
 
 ## Codex
 
 The bar looks for `codex.exe` on PATH or in the installed Codex desktop package. It uses the signed-in Codex client's App Server to check allowance at launch and every five minutes. Use **Refresh now** for an immediate check. If the details panel asks you to sign in, sign in to Codex with the ChatGPT account whose allowance you want to see. Some accounts only report one window. [Codex App Server](https://learn.chatgpt.com/docs/app-server)
+
+## Claude sources
+
+Claude usage can come from three places. For each window, the bar shows the newest observation and names its source in the details panel. Claude values turn into last reported values (`~`) after 90 minutes without a new observation.
+
+- **Claude Desktop check.** Claude Desktop reports its plan usage card to its Code sessions. A scheduled Desktop task can copy that card to `%LOCALAPPDATA%\UsageBar\claude-desktop.json` every hour. Each run is a short Claude session, so it uses a small part of your allowance.
+- **Claude Code statusline.** A terminal Claude Code session reports quota after each response. Claude Desktop's Code tab doesn't run statusline commands.
+- **Manual entry.** You can copy values from the Claude Usage page.
+
+### Claude Desktop check
+
+In Claude Desktop, open **Scheduled** in the sidebar and create an hourly task. Give it this prompt and adjust the path to your user profile:
+
+```text
+Load the tool mcp__ccd_session_mgmt__get_usage with ToolSearch, call it, and save only the `plan` object from its result, exactly as returned, as JSON to C:\Users\<you>\AppData\Local\UsageBar\claude-desktop.json, overwriting the file. If the file exists, Read it first. If the tool fails, write {"status":"unavailable"} instead. Do nothing else.
+```
+
+The bar uses the file's write time as the observation time. It reads the all-models weekly window and any session window. Per-model weekly limits, such as a model-specific weekly cap, appear in the details panel.
 
 ## Claude Desktop or web
 
@@ -33,6 +51,8 @@ Add the following top-level `statusLine` setting to `%USERPROFILE%\.claude\setti
 }
 ```
 
-The helper receives quota values after a normal response in a supported Claude Code session. Claude Desktop or web activity may take until the next Claude Code observation to appear. A newer manual entry can fill that gap. The details panel shows which source supplied each window. The same quota observation can be reported more than once, so repeated identical values retain their first observation time. [Claude Code statusline](https://code.claude.com/docs/en/statusline#rate-limit-usage)
+If Claude Code runs your statusline through Git Bash, you can skip the PowerShell startup by quoting the helper path directly: `"command": "\"C:/Tools/Usage Bar/bin/ClaudeStatusline.exe\""`.
+
+The helper receives quota values after a normal response in a terminal Claude Code session on a supported plan. Claude Desktop or web activity may take until the next Claude Code or Claude Desktop observation to appear. A newer manual entry can fill that gap. The details panel shows which source supplied each window. The same quota observation can be reported more than once, so repeated identical values retain their first observation time. [Claude Code statusline](https://code.claude.com/docs/en/statusline#rate-limit-usage)
 
 Local Claude snapshots live under `%LOCALAPPDATA%\UsageBar`. The helper stores usage percentages, observation times, and any reset times. To disable the Claude Code feed, restore your previous `statusLine` setting or remove the one above.

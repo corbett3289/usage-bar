@@ -5,6 +5,7 @@ using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.Drawing.Text;
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Threading.Tasks;
 using System.Windows.Automation;
 using System.Windows.Forms;
@@ -14,6 +15,7 @@ namespace UsageBar
     internal sealed class TaskbarOverlay : Form
     {
         private const int CardWidth = 172;
+        private const int MinimumCardWidth = 114;
         private const int CardHeight = 39;
         private const int AnchorRefreshMs = 600;
         private const int AnchorExpiryMs = 1800;
@@ -51,6 +53,9 @@ namespace UsageBar
         {
             get { return true; }
         }
+
+        // Why the meter is not on the taskbar right now, or null while it is showing.
+        public string HiddenReason { get; private set; }
 
         protected override CreateParams CreateParams
         {
@@ -96,8 +101,14 @@ namespace UsageBar
             else
             {
                 placementTimer.Stop();
-                Hide();
+                HideCard("it is turned off in the tray menu");
             }
+        }
+
+        private void HideCard(string reason)
+        {
+            HiddenReason = reason;
+            Hide();
         }
 
         protected override void Dispose(bool disposing)
@@ -115,10 +126,19 @@ namespace UsageBar
             IntPtr taskbar = Native.FindWindow("Shell_TrayWnd", null);
             Rectangle taskbarBounds;
             Rectangle monitorBounds;
-            if (!overlayEnabled || !TryGetTaskbarBounds(taskbar, out taskbarBounds, out monitorBounds) ||
-                IsForegroundFullScreen(taskbar, monitorBounds))
+            if (!overlayEnabled)
             {
-                Hide();
+                HideCard("it is turned off in the tray menu");
+                return;
+            }
+            if (!TryGetTaskbarBounds(taskbar, out taskbarBounds, out monitorBounds))
+            {
+                HideCard("the taskbar is hidden, set to auto-hide, or not at the bottom of the screen");
+                return;
+            }
+            if (IsForegroundFullScreen(taskbar, monitorBounds))
+            {
+                HideCard("a full-screen app is in front");
                 return;
             }
 
@@ -139,7 +159,7 @@ namespace UsageBar
 
             if (anchors == null || anchors.Window != taskbar || now - anchorSampleTime > AnchorExpiryMs)
             {
-                Hide();
+                HideCard("Weather or Start is not visible on the taskbar");
                 return;
             }
 
@@ -147,15 +167,15 @@ namespace UsageBar
             Rectangle bounds = CalculateBounds(taskbarBounds, anchors.Widgets, anchors.Start, dpi);
             if (bounds.IsEmpty)
             {
-                Hide();
+                HideCard("there isn't enough room between Weather and Start, even for the compact layout");
                 return;
             }
 
             if (needsPaint || paintedBounds != bounds || !Visible)
             {
-                if (!PresentCard(bounds))
+                if (!PresentCard(bounds, dpi))
                 {
-                    Hide();
+                    HideCard("Windows could not draw it");
                     return;
                 }
 
@@ -167,6 +187,7 @@ namespace UsageBar
             {
                 Show();
             }
+            HiddenReason = null;
             KeepAboveTaskbar(taskbar);
         }
 
@@ -236,17 +257,18 @@ namespace UsageBar
                 return Rectangle.Empty;
             }
 
+            int available = start.Left - widgets.Right;
+            int preferredWidth = Scale(CardWidth, dpi);
             int padding = Scale(6, dpi);
-            int width = Scale(CardWidth, dpi);
+            if (available < preferredWidth + 2 * padding) padding = Scale(4, dpi);
+            int width = Math.Min(preferredWidth, available - 2 * padding);
             int height = Scale(CardHeight, dpi);
-            int gapLeft = widgets.Right + padding;
-            int gapRight = start.Left - padding;
-            if (gapRight - gapLeft < width || taskbar.Height < height + Scale(4, dpi))
+            if (width < Scale(MinimumCardWidth, dpi) || taskbar.Height < height + Scale(4, dpi))
             {
                 return Rectangle.Empty;
             }
 
-            int x = gapLeft + (gapRight - gapLeft - width) / 2;
+            int x = widgets.Right + (available - width) / 2;
             int y = taskbar.Top + (taskbar.Height - height) / 2;
             return new Rectangle(x, y, width, height);
         }
@@ -303,6 +325,15 @@ namespace UsageBar
                 return false;
             }
 
+            // After Show desktop the desktop itself (WorkerW or Progman) is in front and spans the monitor.
+            var className = new StringBuilder(32);
+            Native.GetClassName(foreground, className, className.Capacity);
+            string name = className.ToString();
+            if (name == "WorkerW" || name == "Progman")
+            {
+                return false;
+            }
+
             Native.Rect rect;
             const int extendedFrameBounds = 9;
             if (Native.DwmGetWindowAttribute(foreground, extendedFrameBounds, out rect, Marshal.SizeOf(typeof(Native.Rect))) != 0 &&
@@ -315,7 +346,7 @@ namespace UsageBar
                 rect.Top <= monitor.Top + 1 && rect.Bottom >= monitor.Bottom - 1;
         }
 
-        private bool PresentCard(Rectangle bounds)
+        private bool PresentCard(Rectangle bounds, int dpi)
         {
             IntPtr sourceContext = Native.CreateCompatibleDC(IntPtr.Zero);
             if (sourceContext == IntPtr.Zero)
@@ -352,8 +383,9 @@ namespace UsageBar
                 using (var graphics = Graphics.FromImage(surface))
                 {
                     graphics.Clear(Color.Transparent);
-                    graphics.ScaleTransform((float)bounds.Width / CardWidth, (float)bounds.Height / CardHeight);
-                    DrawCard(graphics);
+                    float width = bounds.Width == Scale(CardWidth, dpi) ? CardWidth : bounds.Width * 96f / dpi;
+                    graphics.ScaleTransform(bounds.Width / width, (float)bounds.Height / CardHeight);
+                    DrawCard(graphics, width);
                 }
 
                 var destination = new Native.Point { X = bounds.Left, Y = bounds.Top };
@@ -381,7 +413,7 @@ namespace UsageBar
             }
         }
 
-        private void DrawCard(Graphics graphics)
+        private void DrawCard(Graphics graphics, float width)
         {
             graphics.SmoothingMode = SmoothingMode.AntiAlias;
             graphics.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
@@ -400,13 +432,39 @@ namespace UsageBar
             using (var text = new StringFormat { FormatFlags = StringFormatFlags.NoWrap, LineAlignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter })
             {
                 outline.AddArc(0.6f, 0.6f, 15, 15, 180, 90);
-                outline.AddArc(CardWidth - 15.6f, 0.6f, 15, 15, 270, 90);
-                outline.AddArc(CardWidth - 15.6f, CardHeight - 15.6f, 15, 15, 0, 90);
+                outline.AddArc(width - 15.6f, 0.6f, 15, 15, 270, 90);
+                outline.AddArc(width - 15.6f, CardHeight - 15.6f, 15, 15, 0, 90);
                 outline.AddArc(0.6f, CardHeight - 15.6f, 15, 15, 90, 90);
                 outline.CloseFigure();
 
                 graphics.FillPath(background, outline);
                 graphics.DrawPath(border, outline);
+                if (width < CardWidth)
+                {
+                    const float labelX = 6f;
+                    const float firstColumn = 39f;
+                    const float rowHeight = 12f;
+                    float columnWidth = (width - firstColumn - labelX) / 2;
+                    float secondColumn = firstColumn + columnWidth;
+                    graphics.DrawLine(divider, labelX, 12, width - labelX, 12);
+
+                    using (var compactText = new StringFormat(StringFormat.GenericTypographic) { LineAlignment = StringAlignment.Center })
+                    {
+                        compactText.FormatFlags |= StringFormatFlags.NoWrap;
+                        graphics.DrawString("Codex", labelFont, codexColor, new RectangleF(labelX, 12.5f, firstColumn - labelX, rowHeight), compactText);
+                        graphics.DrawString("Claude", labelFont, claudeColor, new RectangleF(labelX, 24.5f, firstColumn - labelX, rowHeight), compactText);
+
+                        compactText.Alignment = StringAlignment.Far;
+                        graphics.DrawString("5h", windowFont, muted, new RectangleF(firstColumn, 1, columnWidth, 11), compactText);
+                        graphics.DrawString("7d", windowFont, muted, new RectangleF(secondColumn, 1, columnWidth, 11), compactText);
+                        graphics.DrawString(codex5h, valueFont, foreground, new RectangleF(firstColumn, 12.5f, columnWidth, rowHeight), compactText);
+                        graphics.DrawString(claude5h, valueFont, foreground, new RectangleF(firstColumn, 24.5f, columnWidth, rowHeight), compactText);
+                        graphics.DrawString(codex7d, valueFont, foreground, new RectangleF(secondColumn, 12.5f, columnWidth, rowHeight), compactText);
+                        graphics.DrawString(claude7d, valueFont, foreground, new RectangleF(secondColumn, 24.5f, columnWidth, rowHeight), compactText);
+                    }
+                    return;
+                }
+
                 graphics.DrawLine(divider, 10, 19.5f, CardWidth - 10, 19.5f);
 
                 graphics.FillEllipse(codexColor, 9, 8, 4.5f, 4.5f);
@@ -554,6 +612,9 @@ namespace UsageBar
 
             [DllImport("user32.dll")]
             internal static extern IntPtr GetShellWindow();
+
+            [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+            internal static extern int GetClassName(IntPtr window, StringBuilder className, int maxCount);
 
             [DllImport("user32.dll")]
             internal static extern uint GetDpiForWindow(IntPtr window);

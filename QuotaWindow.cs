@@ -19,6 +19,11 @@ namespace UsageBar
             return first.ObservedAt > second.ObservedAt ? first : second;
         }
 
+        public static QuotaWindow Latest(QuotaWindow first, QuotaWindow second, QuotaWindow third)
+        {
+            return Latest(Latest(first, second), third);
+        }
+
         public bool HasReset(DateTimeOffset now)
         {
             return ResetsAt.HasValue && ResetsAt.Value <= now;

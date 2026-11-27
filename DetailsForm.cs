@@ -19,7 +19,7 @@ namespace UsageBar
             Text = "Codex and Claude usage";
             StartPosition = FormStartPosition.CenterScreen;
             AutoScaleMode = AutoScaleMode.Dpi;
-            ClientSize = new Size(770, 300);
+            ClientSize = new Size(770, 330);
             MinimumSize = Size;
             Font = new Font("Segoe UI", 9f);
 
@@ -65,7 +65,7 @@ namespace UsageBar
             layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 54));
+            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 84));
             layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 38));
             layout.Controls.Add(new Label { AutoSize = true, Text = "Included allowance remaining", Margin = new Padding(3, 1, 0, 7) }, 0, 0);
             layout.Controls.Add(grid, 0, 1);
@@ -76,7 +76,7 @@ namespace UsageBar
             grid.ClearSelection();
         }
 
-        public void UpdateReadings(UsageReading[] readings, string codexStatus, string claudeStatus, bool canRefresh)
+        public void UpdateReadings(UsageReading[] readings, string codexStatus, string claudeStatus, string meterStatus, bool canRefresh)
         {
             for (int index = 0; index < readings.Length; index++)
             {
@@ -90,7 +90,7 @@ namespace UsageBar
             }
             bool hasStaleValue = Array.Exists(readings, reading => reading.Remaining.StartsWith("~", StringComparison.Ordinal));
             string legend = hasStaleValue ? "~ Last reported value" : null;
-            status.Text = string.Join(Environment.NewLine, Array.FindAll(new[] { codexStatus, claudeStatus, legend }, value => !string.IsNullOrEmpty(value)));
+            status.Text = string.Join(Environment.NewLine, Array.FindAll(new[] { codexStatus, claudeStatus, meterStatus, legend }, value => !string.IsNullOrEmpty(value)));
             refresh.Enabled = canRefresh;
         }
 

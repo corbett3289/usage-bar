@@ -20,7 +20,7 @@ if errorlevel 1 exit /b 1
     /reference:"%framework%\WPF\UIAutomationClient.dll" /reference:"%framework%\WPF\UIAutomationTypes.dll" /reference:"%framework%\WPF\WindowsBase.dll" ^
     /win32manifest:"%source%UsageBar.manifest" /out:"%output%\UsageBar.exe" ^
     "%source%Program.cs" "%source%DetailsForm.cs" "%source%QuotaWindow.cs" "%source%ManualClaude.cs" ^
-    "%source%TaskbarOverlay.cs" "%source%ClaudeStatusline.cs" "%source%CodexProvider.cs"
+    "%source%TaskbarOverlay.cs" "%source%ClaudeStatusline.cs" "%source%ClaudeDesktop.cs" "%source%CodexProvider.cs"
 if errorlevel 1 exit /b 1
 
 echo Built %output%\UsageBar.exe
