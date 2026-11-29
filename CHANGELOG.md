@@ -1,5 +1,11 @@
 # Usage Bar changelog
 
+## 2026-11-28
+
+- The five-hour and weekly labels now count down to each tool's reset, such as `5d`, then `47h`, then `59m`, instead of always reading `5h` and `7d`. They fall back to `5h` and `7d` when no reset time is known.
+- Added a **Reset countdown** item to the meter menu to switch back to the fixed labels. It's on by default and saved in `display.json`.
+- Labels now sit against their values, and the five-hour and weekly labels are wider so a countdown such as `59m` fits.
+
 ## 2026-11-27 (display options)
 
 - Right-click the meter or the tray icon to choose what the meter shows: Codex, Claude, agents working, the 5-hour window and the weekly allowance. The menu stays open while you change items, and the last tool and the last column can't be turned off. Choices are saved in `display.json`.

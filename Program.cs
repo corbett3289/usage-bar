@@ -44,6 +44,7 @@ namespace UsageBar
         private readonly ToolStripMenuItem agentsItem;
         private readonly ToolStripMenuItem fiveHourItem;
         private readonly ToolStripMenuItem weeklyItem;
+        private readonly ToolStripMenuItem countdownItem;
         private bool showingFiveHour;
         private readonly NotifyIcon tray;
         private readonly Icon trayIcon;
@@ -83,6 +84,7 @@ namespace UsageBar
             agentsItem = AddToggle("Agents working", delegate { options.Agents = !options.Agents; });
             fiveHourItem = AddToggle("5-hour window", delegate { options.FiveHour = !showingFiveHour; });
             weeklyItem = AddToggle("Weekly allowance", delegate { options.Weekly = !options.Weekly; });
+            countdownItem = AddToggle("Reset countdown", delegate { options.Countdown = !options.Countdown; });
             menu.Items.Add(new ToolStripSeparator());
             var showOverlay = new ToolStripMenuItem("Show taskbar meter") { Checked = true, CheckOnClick = true };
             showOverlay.CheckedChanged += delegate { overlay.SetOverlayEnabled(showOverlay.Checked); };
@@ -147,7 +149,7 @@ namespace UsageBar
             UsageReading[] readings = showingFiveHour
                 ? new[] { codexSession, codexWeek, claudeSession, claudeWeek }
                 : new[] { codexWeek, claudeWeek };
-            overlay.SetCard(BuildCard(codexAgents, codexSession.Remaining, codexWeek.Remaining, claudeAgents, claudeSession.Remaining, claudeWeek.Remaining));
+            overlay.SetCard(BuildCard(now, codexAgents, codexSession.Remaining, codexWeek.Remaining, claudeAgents, claudeSession.Remaining, claudeWeek.Remaining));
             UpdateTrayText(codexAgents, codexSession.Remaining, codexWeek.Remaining, claudeAgents, claudeSession.Remaining, claudeWeek.Remaining);
             if (details != null && !details.IsDisposed && details.Visible)
             {
@@ -170,15 +172,39 @@ namespace UsageBar
             return window.ResetsAt.HasValue ? !window.HasReset(now) : now - window.ObservedAt < FiveHourWindow;
         }
 
-        private CardModel BuildCard(string codexAgents, string codexSession, string codexWeek, string claudeAgents, string claudeSession, string claudeWeek)
+        private CardModel BuildCard(DateTimeOffset now, string codexAgents, string codexSession, string codexWeek, string claudeAgents, string claudeSession, string claudeWeek)
         {
             var card = new CardModel();
             if (options.Agents) card.Columns.Add(CardColumn.Agents);
             if (showingFiveHour) card.Columns.Add(CardColumn.FiveHour);
             if (options.Weekly) card.Columns.Add(CardColumn.Weekly);
-            if (options.Codex) card.Rows.Add(new CardRow("Codex", CardRow.CodexColor, CardValues(codexAgents, codexSession, codexWeek)));
-            if (options.Claude) card.Rows.Add(new CardRow("Claude", CardRow.ClaudeColor, CardValues(claudeAgents, claudeSession, claudeWeek)));
+            if (options.Codex)
+            {
+                card.Rows.Add(new CardRow("Codex", CardRow.CodexColor, CardValues(codexAgents, codexSession, codexWeek))
+                {
+                    Labels = CardLabels(codex.FiveHour, codex.SevenDay, now)
+                });
+            }
+            if (options.Claude)
+            {
+                card.Rows.Add(new CardRow("Claude", CardRow.ClaudeColor, CardValues(claudeAgents, claudeSession, claudeWeek))
+                {
+                    Labels = CardLabels(claude.FiveHour, claude.SevenDay, now)
+                });
+            }
             return card;
+        }
+
+        // With Reset countdown on, the 5h and 7d labels show the time left until each reset.
+        // A null label keeps "5h" or "7d", for example when no reset time is known.
+        private string[] CardLabels(QuotaWindow session, QuotaWindow week, DateTimeOffset now)
+        {
+            if (!options.Countdown) return null;
+            var labels = new List<string>(3);
+            if (options.Agents) labels.Add(null);
+            if (showingFiveHour) labels.Add(session == null ? null : session.ResetCountdown(now));
+            if (options.Weekly) labels.Add(week == null ? null : week.ResetCountdown(now));
+            return labels.ToArray();
         }
 
         // Values in the same order as the columns in BuildCard.
@@ -225,6 +251,8 @@ namespace UsageBar
             agentsItem.Enabled = !options.Agents || columns > 1;
             fiveHourItem.Enabled = !showingFiveHour || columns > 1;
             weeklyItem.Enabled = !options.Weekly || columns > 1;
+            countdownItem.Checked = options.Countdown;
+            countdownItem.Enabled = showingFiveHour || options.Weekly;
         }
 
         // Toggling what the meter shows keeps the menu open so several items can be changed at once.

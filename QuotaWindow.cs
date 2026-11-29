@@ -35,6 +35,17 @@ namespace UsageBar
             var percent = (int)Math.Round(100 - UsedPercent, MidpointRounding.AwayFromZero);
             return (stale ? "~" : "") + percent.ToString(CultureInfo.InvariantCulture) + "%";
         }
+
+        // Time left until the reset: whole days from two days out, then hours, then minutes.
+        // Null when no reset time is known or it has already passed.
+        public string ResetCountdown(DateTimeOffset now)
+        {
+            if (!ResetsAt.HasValue || HasReset(now)) return null;
+            TimeSpan left = ResetsAt.Value - now;
+            if (left.TotalHours >= 48) return ((int)left.TotalDays).ToString(CultureInfo.InvariantCulture) + "d";
+            if (left.TotalHours >= 1) return ((int)left.TotalHours).ToString(CultureInfo.InvariantCulture) + "h";
+            return Math.Max(1, (int)left.TotalMinutes).ToString(CultureInfo.InvariantCulture) + "m";
+        }
     }
 
     internal static class LocalData

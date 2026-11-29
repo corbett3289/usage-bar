@@ -450,6 +450,7 @@ namespace UsageBar
             using (var valueFont = new Font("Segoe UI", 10, FontStyle.Regular, GraphicsUnit.Pixel))
             using (var windowFont = new Font("Segoe UI", 8, FontStyle.Regular, GraphicsUnit.Pixel))
             using (var text = new StringFormat { FormatFlags = StringFormatFlags.NoWrap, LineAlignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter })
+            using (var labelText = new StringFormat(text) { Alignment = StringAlignment.Far })
             {
                 outline.AddArc(0.6f, 0.6f, 15, 15, 180, 90);
                 outline.AddArc(width - 15.6f, 0.6f, 15, 15, 270, 90);
@@ -497,7 +498,7 @@ namespace UsageBar
                         for (int column = 0; column < model.Columns.Count; column++)
                         {
                             float left = firstColumn + column * columnWidth;
-                            graphics.DrawString(model.Columns[column].Label, windowFont, muted, new RectangleF(left, 1, columnWidth, 11), compactText);
+                            graphics.DrawString(model.HeaderLabel(column), windowFont, muted, new RectangleF(left, 1, columnWidth, 11), compactText);
                         }
                     }
                     return;
@@ -524,7 +525,8 @@ namespace UsageBar
                     for (int column = 0; column < model.Columns.Count; column++)
                     {
                         CardColumn spec = model.Columns[column];
-                        graphics.DrawString(spec.Label, windowFont, muted, new RectangleF(left, top + 1, spec.LabelWidth, 16), text);
+                        // Labels sit against their value, so a short countdown such as "5d" reads as one pair with it.
+                        graphics.DrawString(item.Label(column, spec), windowFont, muted, new RectangleF(left, top + 1, spec.LabelWidth, 16), labelText);
                         graphics.DrawString(Value(item, column), valueFont, foreground, new RectangleF(left + spec.LabelWidth, top, spec.ValueWidth, 16), text);
                         left += spec.LabelWidth + spec.ValueWidth + CardModel.ColumnGap;
                     }

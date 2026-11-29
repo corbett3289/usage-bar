@@ -14,6 +14,8 @@ namespace UsageBar
         public bool Claude = true;
         public bool Agents = true;
         public bool Weekly = true;
+        // Label the five-hour and weekly columns with the time left until each reset instead of "5h" and "7d".
+        public bool Countdown = true;
 
         // Null means Auto: show the five-hour column only while a shown tool reports a five-hour window.
         public bool? FiveHour;
@@ -50,6 +52,7 @@ namespace UsageBar
             options.Claude = Flag(values, "claude", true);
             options.Agents = Flag(values, "agents", true);
             options.Weekly = Flag(values, "weekly", true);
+            options.Countdown = Flag(values, "reset_countdown", true);
             object fiveHour;
             if (values.TryGetValue("five_hour", out fiveHour) && fiveHour is bool) options.FiveHour = (bool)fiveHour;
 
@@ -67,6 +70,7 @@ namespace UsageBar
                 { "claude", Claude },
                 { "agents", Agents },
                 { "weekly", Weekly },
+                { "reset_countdown", Countdown },
                 { "five_hour", FiveHour.HasValue ? (object)FiveHour.Value : null }
             };
             return new JavaScriptSerializer().Serialize(values);

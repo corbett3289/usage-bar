@@ -2,9 +2,9 @@
 
 Usage Bar is a small Windows 11 utility that shows your remaining Codex and Claude allowance between Weather and Start. A dash means the current value is unavailable. A tilde marks a last reported value.
 
-By default the meter shows **agents**, how many Codex and Claude agents are working right now, and **7d**, the weekly allowance remaining. A **5h** column for the five-hour window appears when either tool reports one. Right-click the meter to choose what it shows.
+By default the meter shows **agents**, how many Codex and Claude agents are working right now, and the weekly allowance remaining. The label in front of the weekly value counts down to that tool's reset: `4d` means at least four days are left. A five-hour column appears when either tool reports a five-hour window. Right-click the meter to choose what it shows.
 
-![Usage Bar showing sample agent counts and weekly values for Codex and Claude](docs/usage-bar-demo.png)
+![Usage Bar showing sample agent counts, reset countdowns and weekly values for Codex and Claude](docs/usage-bar-demo.png)
 
 ## Display options
 
@@ -13,6 +13,7 @@ Right-click the meter or the tray icon, then pick items under **Show on the mete
 - **Codex** and **Claude** choose the rows. With one tool, the meter is a single row.
 - **Agents working**, **5-hour window** and **Weekly allowance** choose the columns. Fewer columns make the meter narrower, so it fits a busier taskbar.
 - **5-hour window** starts on Auto and reads **5-hour window (auto)**. It appears only while a shown tool reports a five-hour window, so plans with only a weekly allowance, such as ChatGPT Pro and Claude's higher tiers, don't get an empty column. Turning it on or off yourself replaces Auto.
+- **Reset countdown** labels the five-hour and weekly values with the time left until each reset. It shows whole days from two days out, then hours (`47h`), then minutes (`59m`). Without a known reset time, the label falls back to `5h` or `7d`. Turn it off to always show `5h` and `7d`. In the compact layout the column labels share one header row, so the header shows a countdown only when every row has the same one.
 
 The menu stays open while you change these items. The last tool and the last column can't be turned off, so the meter is never empty. Choices are saved in `%LOCALAPPDATA%\UsageBar\display.json`. Delete that file to return to the defaults.
 

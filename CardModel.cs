@@ -8,9 +8,10 @@ namespace UsageBar
     // One value column on the meter, such as "agents" or "7d". Widths are in card units (96 DPI).
     internal sealed class CardColumn
     {
-        public static readonly CardColumn FiveHour = new CardColumn("5h", 13, 37);
+        // The 5h and 7d labels are wide enough for a reset countdown such as "47h" or "59m".
+        public static readonly CardColumn FiveHour = new CardColumn("5h", 19, 37);
         public static readonly CardColumn Agents = new CardColumn("agents", 27, 15);
-        public static readonly CardColumn Weekly = new CardColumn("7d", 13, 37);
+        public static readonly CardColumn Weekly = new CardColumn("7d", 19, 37);
 
         public readonly string Label;
         public readonly float LabelWidth;
@@ -33,12 +34,19 @@ namespace UsageBar
         public readonly string Name;
         public readonly Color Color;
         public readonly string[] Values;
+        // Optional per-cell labels, such as a reset countdown. A null entry uses the column's label.
+        public string[] Labels;
 
         public CardRow(string name, Color color, params string[] values)
         {
             Name = name;
             Color = color;
             Values = values;
+        }
+
+        public string Label(int column, CardColumn spec)
+        {
+            return Labels != null && column < Labels.Length && Labels[column] != null ? Labels[column] : spec.Label;
         }
     }
 
@@ -79,6 +87,21 @@ namespace UsageBar
             get { return Rows.Count > 1 ? TwoRowHeight : OneRowHeight; }
         }
 
+        // The compact layout has one header row, so a per-row label (a reset countdown) can only go there
+        // when every row agrees. Otherwise the header keeps the column's own label.
+        public string HeaderLabel(int column)
+        {
+            CardColumn spec = Columns[column];
+            string shared = null;
+            foreach (CardRow row in Rows)
+            {
+                string label = row.Label(column, spec);
+                if (shared == null) shared = label;
+                else if (shared != label) return spec.Label;
+            }
+            return shared ?? spec.Label;
+        }
+
         public bool IsEmpty
         {
             get { return Rows.Count == 0 || Columns.Count == 0; }
@@ -95,6 +118,7 @@ namespace UsageBar
                 {
                     text.Append('\n').Append(row.Name);
                     foreach (string value in row.Values) text.Append('|').Append(value);
+                    if (row.Labels != null) foreach (string label in row.Labels) text.Append('#').Append(label);
                 }
                 return text.ToString();
             }
