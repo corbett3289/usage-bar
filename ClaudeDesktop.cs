@@ -24,9 +24,9 @@ namespace UsageBar
 
         public static DesktopUsage Read()
         {
-            string json = LocalData.Read(FileName);
+            DateTime written;
+            string json = LocalData.Read(FileName, out written);
             if (json == null) return new DesktopUsage();
-            DateTime written = File.GetLastWriteTimeUtc(Path.Combine(LocalData.DirectoryPath, FileName));
             return Parse(json, new DateTimeOffset(written, TimeSpan.Zero));
         }
 

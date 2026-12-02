@@ -56,6 +56,8 @@ Load the tool mcp__ccd_session_mgmt__get_usage with ToolSearch, call it, and sav
 
 The bar uses the file's write time as the observation time. It reads the all-models weekly window and any session window. Per-model weekly limits, such as a model-specific weekly cap, appear in the details panel.
 
+Claude Desktop is a packaged Windows app. Files that its tasks write under AppData go into its private folder, `%LOCALAPPDATA%\Packages\Claude_*\LocalCache\Local\UsageBar`, and apps started outside Claude can't see them at the usual path. The bar reads that folder too and uses the newest copy, so the check works however you start the bar.
+
 ## Claude Desktop or web
 
 Select **Open Claude Usage** from the details window. Copy the used percentage for **Current week (all models)** with **Enter Claude usage**. While the meter shows the 5-hour window, the dialog also takes **Current session**. The reset time is optional and uses Windows local time. The bar converts usage to remaining allowance. [Claude Usage](https://claude.ai/settings/usage)

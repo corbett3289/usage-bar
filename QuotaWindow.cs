@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Text;
@@ -55,11 +56,49 @@ namespace UsageBar
             get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "UsageBar"); }
         }
 
-        public static string Read(string fileName)
+        // Claude Desktop is a packaged app. When its Code sessions or scheduled tasks write under AppData, Windows
+        // redirects the file into the package's private folder, and apps started outside Claude can't see it at the
+        // usual path. Reads check those copies too and use the newest. Writes always go to the usual folder.
+        internal static List<string> SearchDirectories()
         {
+            var directories = new List<string> { DirectoryPath };
             try
             {
-                using (var file = new FileStream(Path.Combine(DirectoryPath, fileName), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                string packages = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Packages");
+                foreach (string package in Directory.GetDirectories(packages, "Claude_*"))
+                    directories.Add(Path.Combine(package, "LocalCache", "Local", "UsageBar"));
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+            return directories;
+        }
+
+        public static string Read(string fileName)
+        {
+            DateTime writtenUtc;
+            return Read(fileName, out writtenUtc);
+        }
+
+        public static string Read(string fileName, out DateTime writtenUtc)
+        {
+            return ReadNewest(SearchDirectories(), fileName, out writtenUtc);
+        }
+
+        internal static string ReadNewest(IEnumerable<string> directories, string fileName, out DateTime writtenUtc)
+        {
+            writtenUtc = DateTime.MinValue;
+            string newest = null;
+            foreach (string directory in directories)
+            {
+                var info = new FileInfo(Path.Combine(directory, fileName));
+                if (!info.Exists || (newest != null && info.LastWriteTimeUtc <= writtenUtc)) continue;
+                newest = info.FullName;
+                writtenUtc = info.LastWriteTimeUtc;
+            }
+            if (newest == null) return null;
+            try
+            {
+                using (var file = new FileStream(newest, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
                 using (var reader = new StreamReader(file, Encoding.UTF8))
                 {
                     return file.Length <= 65536 ? reader.ReadToEnd() : null;

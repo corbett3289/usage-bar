@@ -1,5 +1,9 @@
 # Usage Bar changelog
 
+## 2026-12-02
+
+- Fixed Claude showing `—` when the bar runs outside Claude Desktop. Claude Desktop is a packaged app, so the hourly Desktop check's `claude-desktop.json` lands in its private folder. The bar now reads `%LOCALAPPDATA%\Packages\Claude_*\LocalCache\Local\UsageBar` as well as `%LOCALAPPDATA%\UsageBar` and uses the newest copy of each file. Saved display choices are read the same way.
+
 ## 2026-11-28
 
 - The five-hour and weekly labels now count down to each tool's reset, such as `5d`, then `47h`, then `59m`, instead of always reading `5h` and `7d`. They fall back to `5h` and `7d` when no reset time is known.
